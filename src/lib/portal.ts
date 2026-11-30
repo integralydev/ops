@@ -48,6 +48,20 @@ export interface PortalBilling {
   fees: { title: string; eur: number; project_id?: string | null }[];
 }
 
+/** Petición del cliente tal como la ve él (sin «fuera de lo firmado» ni quién la creó). */
+export interface PortalRequest {
+  id: string;
+  project_id: string;
+  text: string;
+  urgent: boolean;
+  status: "pending" | "in_progress" | "done";
+  /** Nota del equipo para el cliente */
+  note: string | null;
+  via: "portal" | "correo" | "whatsapp" | "reunion";
+  by: string | null;
+  at: string;
+}
+
 export interface PortalHome {
   preview: boolean;
   me: string | null;
@@ -55,6 +69,8 @@ export interface PortalHome {
   projects: PortalProject[];
   /** Facturas y pagos (null si no toca enseñarlas: p. ej. vista previa de alguien que no es propietario) */
   billing?: PortalBilling | null;
+  /** Peticiones de todos sus proyectos (null: portal desactivado) */
+  requests?: PortalRequest[] | null;
 }
 
 /** Fases en las que el cliente ve el proyecto (igual que portal_visible_status en SQL). */
@@ -126,6 +142,29 @@ export const T = {
     projectBilling: "Facturas de este proyecto",
     projectInvoicesEmpty: "Este proyecto aún no tiene facturas.",
     referShort: "¿Conoces a una empresa a la que le iría bien? Recomiéndanos y te descontamos parte de tu mantenimiento.",
+    tabProject: "El proyecto",
+    tabRequests: "Peticiones",
+    reqTitle: "¿Qué queréis",
+    reqTitleEm: "cambiar",
+    reqLead: "Escribid aquí cualquier cambio o idea. Lo veréis en esta lista y sabréis en todo momento en qué punto está.",
+    reqPlaceholder: "Por ejemplo: en el resumen, que salga también…",
+    reqWhenever: "Cuando podáis",
+    reqUrgent: "Es urgente",
+    reqSend: "Enviar petición",
+    reqSending: "Enviando…",
+    reqSent: "Recibido. Ya está en la lista.",
+    reqError: "No se ha podido enviar. Inténtalo de nuevo o escríbenos a",
+    reqPreviewNote: "Vista previa: aquí el cliente escribe sus peticiones (desde la vista previa no se pueden enviar).",
+    reqAll: "Todas",
+    reqPending: "Pendientes",
+    reqInProgress: "En curso",
+    reqDone: "Hechas",
+    reqEmpty: "No hay ninguna petición aquí.",
+    reqSt: { pending: "Pendiente", in_progress: "En curso", done: "Hecho" },
+    reqUrgentTag: "Urgente",
+    reqVia: { portal: "", correo: "recibido por correo", whatsapp: "recibido por WhatsApp", reunion: "recogido en una reunión" },
+    reqToday: "hoy",
+    reqOpen: (n: number) => (n === 1 ? "1 abierta" : `${n} abiertas`),
   },
   ca: {
     hello: (n: string) => `Hola, ${n}`,
@@ -171,5 +210,28 @@ export const T = {
     projectBilling: "Factures d'aquest projecte",
     projectInvoicesEmpty: "Aquest projecte encara no té factures.",
     referShort: "Coneixes una empresa a qui li aniria bé? Recomana'ns i et descomptem part del manteniment.",
+    tabProject: "El projecte",
+    tabRequests: "Peticions",
+    reqTitle: "Què voleu",
+    reqTitleEm: "canviar",
+    reqLead: "Escriviu aquí qualsevol canvi o idea. Ho veureu en aquesta llista i sabreu en tot moment en quin punt està.",
+    reqPlaceholder: "Per exemple: al resum executiu, que surti també…",
+    reqWhenever: "Quan pugueu",
+    reqUrgent: "És urgent",
+    reqSend: "Enviar petició",
+    reqSending: "Enviant…",
+    reqSent: "Rebut. Ja és a la llista.",
+    reqError: "No s'ha pogut enviar. Torneu-ho a provar o escriviu-nos a",
+    reqPreviewNote: "Vista prèvia: aquí el client escriu les seves peticions (des de la vista prèvia no se'n poden enviar).",
+    reqAll: "Totes",
+    reqPending: "Pendents",
+    reqInProgress: "En curs",
+    reqDone: "Fetes",
+    reqEmpty: "No hi ha cap petició aquí.",
+    reqSt: { pending: "Pendent", in_progress: "En curs", done: "Fet" },
+    reqUrgentTag: "Urgent",
+    reqVia: { portal: "", correo: "rebut per correu", whatsapp: "rebut per WhatsApp", reunion: "recollit en una reunió" },
+    reqToday: "avui",
+    reqOpen: (n: number) => (n === 1 ? "1 oberta" : `${n} obertes`),
   },
 } as const;

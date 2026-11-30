@@ -10,17 +10,21 @@ import { AppDataProvider, useAppData } from "@/components/app-data";
 import { Toaster } from "@/components/toast";
 import { ROLE_LABELS, type Role } from "@/lib/database.types";
 import { Icon, type IconName } from "@/components/Icon";
+import { useNewRequestsCount } from "@/lib/hooks/useRequests";
 
 function NavItem({
   href,
   icon,
   label,
   onNavigate,
+  count,
 }: {
   href: string;
   icon: IconName;
   label: string;
   onNavigate?: () => void;
+  /** Número a la derecha (p. ej. peticiones nuevas); 0 = no se enseña */
+  count?: number;
 }) {
   const pathname = usePathname();
   const active = pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
@@ -28,6 +32,7 @@ function NavItem({
     <Link href={href} className={"nav-item" + (active ? " active" : "")} onClick={onNavigate} title={label}>
       <span className="nav-icon"><Icon name={icon} /></span>
       <span className="nav-label">{label}</span>
+      {!!count && <span className="nav-count" title={`${count} nuevas`}>{count}</span>}
     </Link>
   );
 }
@@ -37,6 +42,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [showColor, setShowColor] = useState(false);
+  // Peticiones de clientes sin ver por nadie del equipo (solo admin y director)
+  const newRequests = useNewRequestsCount(isStaff);
 
   function toggleTheme() {
     const root = document.documentElement;
@@ -83,6 +90,15 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <>
             <NavItem href="/dashboard" icon="home" label="Inicio" onNavigate={() => setOpen(false)} />
             <NavItem href="/projects" icon="folder" label="Proyectos" onNavigate={() => setOpen(false)} />
+            {isStaff && (
+              <NavItem
+                href="/peticiones"
+                icon="inbox"
+                label="Peticiones"
+                count={newRequests}
+                onNavigate={() => setOpen(false)}
+              />
+            )}
           </>
         )}
         {hasSales && <NavItem href="/comercial" icon="target" label="Comercial" onNavigate={() => setOpen(false)} />}

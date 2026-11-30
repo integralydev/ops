@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { ContentIdea, OnboardingStep, TaskComment, FileRow, Note, Project, ProjectAccess, ProjectLink, ScopeItem, Task } from "@/lib/database.types";
+import type { ClientRequest, ContentIdea, OnboardingStep, TaskComment, FileRow, Note, Project, ProjectAccess, ProjectLink, ScopeItem, Task } from "@/lib/database.types";
 
 export function useProject(id: string) {
   const [project, setProject] = useState<Project | null | undefined>(undefined); // undefined = loading
@@ -55,7 +55,8 @@ function useSubcollection<T extends { id: string }>(table:
     | "project_accesses"
     | "content_ideas"
     | "project_onboarding_steps"
-    | "task_comments",
+    | "task_comments"
+    | "requests",
   projectId: string, orderCol = "created_at") {
   const [rows, setRows] = useState<Record<string, T>>({});
   const [loading, setLoading] = useState(true);
@@ -157,4 +158,9 @@ export function useAccesses(projectId: string) {
 /** Registro del arranque. Solo admin y director (RLS): usarlo únicamente en pantallas de staff. */
 export function useOnboardingSteps(projectId: string) {
   return useSubcollection<OnboardingStep>("project_onboarding_steps", projectId);
+}
+
+/** Peticiones del cliente de un proyecto (admin/director y devs del proyecto, por RLS). */
+export function useRequests(projectId: string) {
+  return useSubcollection<ClientRequest>("requests", projectId);
 }

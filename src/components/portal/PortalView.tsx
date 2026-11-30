@@ -19,6 +19,7 @@ import {
   type PortalHome,
   type PortalInvoice,
   type PortalProject,
+  type PortalRequest,
 } from "@/lib/portal";
 
 type Texts = (typeof T)["es"] | (typeof T)["ca"];
@@ -64,6 +65,44 @@ export function PortalView({ data }: { data: PortalHome }) {
     window.scrollTo({ top: 0 });
   }
 
+  // Dentro de un proyecto: «El projecte» o «Peticions» (?v=peticions en la URL)
+  const [view, setView] = useState<"project" | "requests">("project");
+  useEffect(() => {
+    const read = () =>
+      setView(new URLSearchParams(window.location.search).get("v") === "peticions" ? "requests" : "project");
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+  function goView(v: "project" | "requests") {
+    setView(v);
+    const url = new URL(window.location.href);
+    if (v === "requests") url.searchParams.set("v", "peticions");
+    else url.searchParams.delete("v");
+    window.history.pushState(null, "", url.toString());
+  }
+
+  // Peticiones: llegan con la página y se vuelven a pedir al volver a la
+  // pestaña del navegador (así se ve un cambio de estado hecho en el OPS).
+  const [requests, setRequests] = useState<PortalRequest[] | null>(data.requests ?? null);
+  useEffect(() => {
+    if (data.requests == null) return; // portal sin peticiones (aún sin migración, o desactivado)
+    const refresh = async () => {
+      if (document.visibilityState !== "visible") return;
+      const { data: r, error } = await createClient().rpc(
+        "portal_requests",
+        data.preview ? { p_client: data.client.id } : {},
+      );
+      if (!error && Array.isArray(r)) setRequests(r as PortalRequest[]);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [data.requests, data.preview, data.client.id]);
+
   // Orden de las pestañas: visión general y luego cada proyecto
   const order: (string | null)[] = [null, ...data.projects.map((p) => p.id)];
   function step(d: 1 | -1) {
@@ -80,6 +119,7 @@ export function PortalView({ data }: { data: PortalHome }) {
   const current = many ? data.projects.find((p) => p.id === sel) || null : data.projects[0] || null;
   const billing = data.billing;
   const hasBilling = !!billing && (billing.invoices.length > 0 || billing.fees.length > 0);
+  const onRequests = !!current && requests !== null && view === "requests";
 
   return (
     <div className="portal">
@@ -144,16 +184,40 @@ export function PortalView({ data }: { data: PortalHome }) {
         ) : many && !current ? (
           <Overview data={data} t={t} lang={lang} go={go} />
         ) : current ? (
-          <ProjectBlock key={current.id} p={current} t={t} lang={lang} title={many ? current.name : null} />
+          <>
+            {requests !== null && (
+              <ProjectViews
+                t={t}
+                view={onRequests ? "requests" : "project"}
+                open={requests.filter((r) => r.project_id === current.id && r.status !== "done").length}
+                go={goView}
+              />
+            )}
+            {onRequests ? (
+              <RequestsBlock
+                key={current.id}
+                p={current}
+                rows={(requests || []).filter((r) => r.project_id === current.id)}
+                t={t}
+                lang={lang}
+                preview={data.preview}
+                onCreated={(r) => setRequests((prev) => [r, ...(prev || [])])}
+              />
+            ) : (
+              <ProjectBlock key={current.id} p={current} t={t} lang={lang} title={many ? current.name : null} />
+            )}
+          </>
         ) : null}
 
         {/* Facturas: en la visión general (o con un solo proyecto) todas; dentro de un proyecto, las suyas */}
-        {hasBilling && billing && (!many || !current) && <Billing b={billing} t={t} lang={lang} title={t.billing} />}
-        {hasBilling && billing && many && current && (
+        {hasBilling && billing && (!many || !current) && !onRequests && (
+          <Billing b={billing} t={t} lang={lang} title={t.billing} />
+        )}
+        {hasBilling && billing && many && current && !onRequests && (
           <ProjectBilling b={billing} projectId={current.id} t={t} lang={lang} />
         )}
 
-        {signed && data.client.referral_code && (!many || !current) && (
+        {signed && data.client.referral_code && (!many || !current) && !onRequests && (
           <Referral code={data.client.referral_code} t={t} />
         )}
 
@@ -500,6 +564,157 @@ function Referral({ code, t }: { code: string; t: Texts }) {
           )}
         </button>
       </div>
+    </section>
+  );
+}
+
+/** Pestañas dentro de un proyecto: «El projecte» y «Peticions». */
+function ProjectViews({
+  t,
+  view,
+  open,
+  go,
+}: {
+  t: Texts;
+  view: "project" | "requests";
+  open: number;
+  go: (v: "project" | "requests") => void;
+}) {
+  return (
+    <div className="portal-views" role="tablist">
+      <button role="tab" aria-selected={view === "project"} className={"portal-view" + (view === "project" ? " on" : "")} onClick={() => go("project")}>
+        {t.tabProject}
+      </button>
+      <button role="tab" aria-selected={view === "requests"} className={"portal-view" + (view === "requests" ? " on" : "")} onClick={() => go("requests")}>
+        {t.tabRequests}
+        {open > 0 && <span className="portal-view-count" title={t.reqOpen(open)}>{open}</span>}
+      </button>
+    </div>
+  );
+}
+
+function reqDay(iso: string, t: Texts, lang: "es" | "ca") {
+  const d = new Date(iso);
+  if (d.toDateString() === new Date().toDateString()) return t.reqToday;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(lang === "ca" ? "ca-ES" : "es-ES", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
+}
+
+/** «Peticions»: el cliente pide cambios y ve en qué punto está cada uno. Solo crea: no cambia estados ni borra. */
+function RequestsBlock({
+  p,
+  rows,
+  t,
+  lang,
+  preview,
+  onCreated,
+}: {
+  p: PortalProject;
+  rows: PortalRequest[];
+  t: Texts;
+  lang: "es" | "ca";
+  preview: boolean;
+  onCreated: (r: PortalRequest) => void;
+}) {
+  const [text, setText] = useState("");
+  const [urgent, setUrgent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [filter, setFilter] = useState<"all" | PortalRequest["status"]>("all");
+  const [flash, setFlash] = useState<string | null>(null);
+
+  const list = rows.filter((r) => filter === "all" || r.status === filter);
+  const filters: [typeof filter, string][] = [
+    ["all", t.reqAll],
+    ["pending", t.reqPending],
+    ["in_progress", t.reqInProgress],
+    ["done", t.reqDone],
+  ];
+
+  async function send() {
+    const clean = text.trim();
+    if (!clean || preview || sending) return;
+    setSending(true);
+    setMsg(null);
+    const { data, error } = await createClient().rpc("portal_request_create", {
+      p_project: p.id,
+      p_text: clean,
+      p_urgent: urgent,
+    });
+    setSending(false);
+    if (error || !data) {
+      setMsg({ ok: false, text: `${t.reqError} ${CONTACT_EMAIL}` });
+      return;
+    }
+    const r = data as PortalRequest;
+    onCreated(r);
+    setText("");
+    setUrgent(false);
+    setFilter("all");
+    setFlash(r.id);
+    setMsg({ ok: true, text: t.reqSent });
+  }
+
+  return (
+    <section className="portal-req">
+      <div className="portal-req-kicker">{p.name}</div>
+      <h2 className="portal-req-h">
+        {t.reqTitle} <em>{t.reqTitleEm}</em>?
+      </h2>
+      <p className="portal-req-lead">{t.reqLead}</p>
+
+      <div className="portal-ask">
+        <textarea
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (msg) setMsg(null);
+          }}
+          placeholder={t.reqPlaceholder}
+          maxLength={4000}
+          disabled={preview}
+        />
+        <div className="portal-ask-row">
+          <button type="button" className={"portal-chip" + (!urgent ? " on" : "")} onClick={() => setUrgent(false)}>
+            {t.reqWhenever}
+          </button>
+          <button type="button" className={"portal-chip" + (urgent ? " on" : "")} onClick={() => setUrgent(true)}>
+            {t.reqUrgent}
+          </button>
+          <button type="button" className="portal-send" onClick={send} disabled={!text.trim() || preview || sending}>
+            {sending ? t.reqSending : t.reqSend}
+          </button>
+        </div>
+        {preview && <div className="portal-ask-msg">{t.reqPreviewNote}</div>}
+        {msg && <div className={"portal-ask-msg" + (msg.ok ? " ok" : " err")}>{msg.text}</div>}
+      </div>
+
+      <div className="portal-req-filters">
+        {filters.map(([k, label]) => (
+          <button key={k} type="button" className={"portal-chip" + (filter === k ? " on" : "")} onClick={() => setFilter(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {list.length === 0 ? (
+        <div className="portal-req-empty">{t.reqEmpty}</div>
+      ) : (
+        <div className="portal-req-list">
+          {list.map((r) => (
+            <div key={r.id} className={"portal-req-item" + (flash === r.id ? " fresh" : "")}>
+              <div className="portal-req-t">
+                {r.text}
+                {r.urgent && <span className="portal-req-urgent">{t.reqUrgentTag}</span>}
+              </div>
+              <span className={"portal-req-st st-" + r.status}>{t.reqSt[r.status]}</span>
+              <div className="portal-req-m">
+                {[r.by, reqDay(r.at, t, lang), t.reqVia[r.via]].filter(Boolean).join(" · ")}
+              </div>
+              {r.note && <div className="portal-req-note">{r.note}</div>}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

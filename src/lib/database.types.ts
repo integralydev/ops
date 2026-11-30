@@ -361,3 +361,28 @@ export interface TaskComment {
   created_at: string;
   edited_at: string | null;
 }
+
+// Petición de un cliente (pestaña Peticiones del OPS y Peticions del portal).
+// No es una tarea: Francesc crea las tareas de desarrollo aparte.
+export type RequestStatus = "pending" | "in_progress" | "done";
+export type RequestVia = "portal" | "correo" | "whatsapp" | "reunion";
+
+export interface ClientRequest {
+  id: string;
+  project_id: string;
+  client_id: string | null;
+  text: string;
+  urgent: boolean;
+  status: RequestStatus;
+  /** Fuera de lo firmado. Solo lo ve el equipo. */
+  out_of_scope: boolean;
+  /** Nota que sí ve el cliente en su portal. */
+  client_note: string | null;
+  via: RequestVia;
+  requested_by: string | null;
+  created_at: string;
+  created_by: string | null;
+  updated_at: string;
+  /** Primera vez que alguien del equipo la vio (null = nueva). */
+  seen_at: string | null;
+}

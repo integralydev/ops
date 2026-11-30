@@ -13,12 +13,13 @@ import { LinksTab } from "@/components/project/LinksTab";
 import { AccessTab } from "@/components/project/AccessTab";
 import { ArranqueTab } from "@/components/project/ArranqueTab";
 import { ContentTab } from "@/components/project/ContentTab";
+import { RequestsTab } from "@/components/project/RequestsTab";
 import { ProjectFormModal } from "@/components/ProjectFormModal";
 import { kindOf } from "@/lib/format";
 
 // Un proyecto de laboratorio no tiene alcance pactado, ni arranque con cliente,
 // ni accesos de terceros; "Contenido" (ideas para publicar) es solo de laboratorio
-const LAB_HIDDEN_TABS: string[] = ["scope", "arranque", "accesos"];
+const LAB_HIDDEN_TABS: string[] = ["scope", "arranque", "accesos", "peticiones"];
 // Solo admin y director (también por RLS)
 const STAFF_TABS: string[] = ["arranque", "accesos"];
 const LAB_ONLY_TABS: string[] = ["contenido"];
@@ -27,6 +28,7 @@ const TABS = [
   ["resumen", "Resumen"],
   ["arranque", "Arranque"], // solo admin y director
   ["scope", "Scope"],
+  ["peticiones", "Peticiones"], // lo que pide el cliente (no en laboratorio)
   ["tareas", "Tareas"],
   ["contenido", "Contenido"], // solo laboratorio
   ["archivos", "Archivos"],
@@ -120,6 +122,8 @@ export default function ProjectDetailPage() {
           <ResumenTab project={project} />
         ) : tab === "contenido" ? (
           <ContentTab project={project} />
+        ) : tab === "peticiones" ? (
+          <RequestsTab project={project} />
         ) : tab === "scope" ? (
           <ScopeTab project={project} />
         ) : tab === "tareas" ? (

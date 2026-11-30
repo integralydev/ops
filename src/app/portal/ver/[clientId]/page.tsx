@@ -16,5 +16,7 @@ export default async function PortalPreviewPage({ params }: { params: Promise<{ 
   // Facturas: la base de datos solo se las devuelve a los propietarios
   const { data: billing } = await supabase.rpc("portal_billing", { p_client: clientId });
   home.billing = (billing as PortalHome["billing"]) ?? null;
+  const { data: requests } = await supabase.rpc("portal_requests", { p_client: clientId });
+  home.requests = (requests as PortalHome["requests"]) ?? null;
   return <PortalView data={home} />;
 }

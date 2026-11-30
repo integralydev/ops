@@ -21,6 +21,8 @@ export default async function PortalPage() {
   if (home?.client) {
     const { data: billing } = await supabase.rpc("portal_billing");
     home.billing = (billing as PortalHome["billing"]) ?? null;
+    const { data: requests } = await supabase.rpc("portal_requests");
+    home.requests = (requests as PortalHome["requests"]) ?? null;
   }
   if (!home?.client) {
     return (

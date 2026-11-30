@@ -66,6 +66,7 @@ const PATHS = {
       <path d="m20 20-3.5-3.5" />
     </>
   ),
+  inbox: <path d="M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
   flag: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
