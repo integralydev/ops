@@ -7,6 +7,17 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "@/components/toast";
 import { clientContacts, fmtDate } from "@/lib/format";
 import { OUT_OF_SCOPE_NOTE, REQUEST_STATUSES, VIA_LABELS, requestStats } from "@/lib/requests";
+import { removeRequestFiles } from "@/lib/requestFiles";
+import {
+  AttachButton,
+  DraftList,
+  OPS_ATTACH_LABELS,
+  SavedFiles,
+  filesFromPaste,
+  useDropZone,
+  useRequestDrafts,
+  type SavedFile,
+} from "@/components/requests/Attachments";
 import type { ClientRequest, Project, RequestStatus, RequestVia } from "@/lib/database.types";
 
 /** Los tres números de encima de la tabla: nuevas · abiertas · fuera de lo firmado. */
@@ -69,12 +80,15 @@ export function useMarkSeen(rows: ClientRequest[], canMark: boolean) {
  */
 export function RequestsTable({
   rows,
+  files,
   lang,
   isNew,
   onSaved,
   onRemoved,
 }: {
   rows: ClientRequest[];
+  /** Adjuntos por petición (useRequestFiles). */
+  files: Record<string, SavedFile[]>;
   /** Idioma del portal del cliente (para la nota que se propone). */
   lang: (projectId: string) => "es" | "ca";
   isNew: (r: ClientRequest) => boolean;
@@ -110,12 +124,15 @@ export function RequestsTable({
   }
 
   async function remove(r: ClientRequest) {
-    if (!confirm(`¿Borrar esta petición? El cliente dejará de verla.\n\n«${r.text.slice(0, 140)}»`)) return;
+    const attached = files[r.id] || [];
+    const extra = attached.length ? ` y ${attached.length === 1 ? "su archivo" : `sus ${attached.length} archivos`}` : "";
+    if (!confirm(`¿Borrar esta petición${extra}? El cliente dejará de verla.\n\n«${r.text.slice(0, 140)}»`)) return;
     const { data, error } = await createClient().from("requests").delete().eq("id", r.id).select("id");
     if (error || !data?.length) {
       toast("No se pudo borrar" + (error ? ": " + error.message : ": no tienes permiso"));
       return;
     }
+    await removeRequestFiles(attached.map((f) => f.path));
     onRemoved(r.id);
   }
 
@@ -142,6 +159,7 @@ export function RequestsTable({
                   {r.text}
                   {r.urgent && <span className="req-urgent">Urgente</span>}
                 </div>
+                <SavedFiles files={files[r.id]} labels={OPS_ATTACH_LABELS} onError={toast} />
                 <div className="req-meta">
                   {r.requested_by || "—"} · {fmtDate(r.created_at)} ·{" "}
                   <span className="req-via">vía {VIA_LABELS[r.via]?.es || r.via}</span>
@@ -243,6 +261,8 @@ export function AddRequestModal({
   const [via, setVia] = useState<RequestVia>("correo");
   const [urgent, setUrgent] = useState(false);
   const [saving, setSaving] = useState(false);
+  const attach = useRequestDrafts(projectId, OPS_ATTACH_LABELS, toast);
+  const drop = useDropZone((f) => projectId ? attach.add(f) : toast("Elige primero el proyecto"), saving);
 
   const current = project || projects?.find((p) => p.id === projectId);
   const client = current?.client_id ? clients[current.client_id] : undefined;
@@ -252,6 +272,7 @@ export function AddRequestModal({
     if (!projectId) return toast("Elige el proyecto");
     if (!text.trim()) return toast("Escribe la petición");
     if (!who.trim()) return toast("¿Quién la pide?");
+    if (attach.uploading) return toast("Espera a que terminen de subir los archivos");
     setSaving(true);
     const { data, error } = await createClient()
       .from("requests")
@@ -266,22 +287,43 @@ export function AddRequestModal({
       })
       .select()
       .single();
-    setSaving(false);
     if (error || !data) {
+      setSaving(false);
       toast("No se pudo guardar: " + (error?.message || "no tienes permiso"));
       return;
     }
+    if (attach.ready.length) {
+      const { error: fErr } = await createClient()
+        .from("request_files")
+        .insert(attach.ready.map((f) => ({ request_id: data.id, project_id: projectId, storage_path: f.path, filename: f.name })));
+      if (fErr) toast("La petición se ha guardado, pero no los archivos: " + fErr.message);
+    }
+    setSaving(false);
+    attach.clear();
     onSaved(data as ClientRequest);
     toast("Petición añadida. El cliente ya la ve en su portal.");
     onClose();
   }
 
+  // Cerrar sin guardar: lo que se había subido se borra
+  function cancel() {
+    void removeRequestFiles(attach.ready.map((f) => f.path));
+    onClose();
+  }
+
   return (
-    <Modal title="Pasar una petición de correo o WhatsApp" onClose={onClose} onSave={handleSave} saving={saving} saveLabel="Añadir petición">
+    <Modal title="Pasar una petición de correo o WhatsApp" onClose={cancel} onSave={handleSave} saving={saving} saveLabel="Añadir petición">
       {!project && (
         <div className="field">
           <label>Proyecto</label>
-          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <select
+            value={projectId}
+            onChange={(e) => {
+              // Los archivos van en la carpeta del proyecto: al cambiarlo se quitan
+              attach.drafts.forEach((d) => attach.remove(d.key));
+              setProjectId(e.target.value);
+            }}
+          >
             <option value="">Elige…</option>
             {(projects || []).map((p) => (
               <option key={p.id} value={p.id}>
@@ -293,7 +335,26 @@ export function AddRequestModal({
       )}
       <div className="field">
         <label>Petición (tal cual llegó)</label>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} autoFocus />
+        <div className={"req-drop" + (drop.over ? " over" : "")} {...drop.props}>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => {
+              const pasted = filesFromPaste(e);
+              if (!pasted.length) return;
+              e.preventDefault();
+              if (!projectId) return toast("Elige primero el proyecto");
+              attach.add(pasted);
+            }}
+            rows={3}
+            autoFocus
+          />
+          <DraftList drafts={attach.drafts} labels={OPS_ATTACH_LABELS} onRemove={attach.remove} />
+          <div className="req-attach-row">
+            <AttachButton labels={OPS_ATTACH_LABELS} onFiles={attach.add} disabled={!projectId || saving} />
+            <span className="muted">Capturas del WhatsApp o archivos del correo. También puedes pegarlas (⌘V).</span>
+          </div>
+        </div>
       </div>
       <div className="field">
         <label>Quién la pide</label>

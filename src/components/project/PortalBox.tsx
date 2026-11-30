@@ -33,6 +33,8 @@ export function PortalBox({ project }: { project: Project }) {
   const [lang, setLang] = useState<"es" | "ca">("es");
   const [stepDraft, setStepDraft] = useState(project.client_next_step || "");
   const [editingStep, setEditingStep] = useState(false);
+  const [urlDraft, setUrlDraft] = useState(project.client_app_url || "");
+  const [editingUrl, setEditingUrl] = useState(false);
 
   const visible = PORTAL_STATUSES.includes(project.status);
   const contacts = (client?.contacts || []).filter((c) => c.email);
@@ -107,6 +109,32 @@ export function PortalBox({ project }: { project: Project }) {
     }
     setEditingStep(false);
     toast("Siguiente paso para el cliente guardado");
+  }
+
+  async function saveUrl() {
+    let v = urlDraft.trim();
+    if (v && !/^https?:\/\//i.test(v)) v = "https://" + v;
+    if (v) {
+      try {
+        const u = new URL(v);
+        if (u.protocol !== "https:" || u.username || u.password) throw new Error();
+        v = u.toString().replace(/\/$/, "");
+      } catch {
+        toast("Pon una dirección https, p. ej. https://saher.integralyaisolutions.com");
+        return;
+      }
+    }
+    const { error } = await createClient()
+      .from("projects")
+      .update({ client_app_url: v || null })
+      .eq("id", project.id);
+    if (error) {
+      toast("No se pudo guardar: " + error.message);
+      return;
+    }
+    setUrlDraft(v);
+    setEditingUrl(false);
+    toast(v ? "El cliente ya ve el botón «Abrir el sistema»" : "Enlace quitado del portal");
   }
 
   const hasAccess = (users?.length || 0) > 0;
@@ -262,6 +290,47 @@ export function PortalBox({ project }: { project: Project }) {
             <button className="next-text" onClick={() => setEditingStep(true)} title="Lo que lee el cliente en su portal">
               <span className={project.client_next_step ? "" : "muted"}>
                 {project.client_next_step || "Sin escribir: el cliente solo ve la fase"}
+              </span>
+              <Icon name="pencil" size={15} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {!client.portal_off && (
+        <div style={{ marginTop: 14 }}>
+          <div className="next-label">Enlace del sistema (botón «Abrir el sistema» en su portal)</div>
+          {editingUrl ? (
+            <>
+              <div className="field" style={{ margin: "6px 0 10px" }}>
+                <input
+                  type="url"
+                  value={urlDraft}
+                  onChange={(e) => setUrlDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveUrl()}
+                  placeholder="https://cliente.integralyaisolutions.com"
+                  autoFocus
+                />
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn btn-sm btn-primary" onClick={saveUrl}>
+                  Guardar
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setUrlDraft(project.client_app_url || "");
+                    setEditingUrl(false);
+                  }}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </>
+          ) : (
+            <button className="next-text" onClick={() => setEditingUrl(true)} title="La dirección que abre el cliente desde su portal">
+              <span className={project.client_app_url ? "" : "muted"}>
+                {project.client_app_url || "Sin enlace: el cliente no ve el botón"}
               </span>
               <Icon name="pencil" size={15} />
             </button>

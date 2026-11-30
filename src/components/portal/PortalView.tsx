@@ -8,6 +8,15 @@ import { Icon } from "@/components/Icon";
 import { createClient } from "@/lib/supabase/client";
 import { portalFileUrl, portalInvoiceUrl } from "@/app/portal/actions";
 import {
+  AttachButton,
+  DraftList,
+  SavedFiles,
+  filesFromPaste,
+  useDropZone,
+  useRequestDrafts,
+  type AttachLabels,
+} from "@/components/requests/Attachments";
+import {
   CONTACT_EMAIL,
   PORTAL_PATH,
   SIGNED_STATUSES,
@@ -185,13 +194,18 @@ export function PortalView({ data }: { data: PortalHome }) {
           <Overview data={data} t={t} lang={lang} go={go} />
         ) : current ? (
           <>
-            {requests !== null && (
-              <ProjectViews
-                t={t}
-                view={onRequests ? "requests" : "project"}
-                open={requests.filter((r) => r.project_id === current.id && r.status !== "done").length}
-                go={goView}
-              />
+            {(requests !== null || current.app_url) && (
+              <div className="portal-views-row">
+                {requests !== null && (
+                  <ProjectViews
+                    t={t}
+                    view={onRequests ? "requests" : "project"}
+                    open={requests.filter((r) => r.project_id === current.id && r.status !== "done").length}
+                    go={goView}
+                  />
+                )}
+                {current.app_url && <AppLink url={current.app_url} t={t} />}
+              </div>
             )}
             {onRequests ? (
               <RequestsBlock
@@ -593,6 +607,25 @@ function ProjectViews({
   );
 }
 
+/** «Obrir el sistema»: la versión del sistema en la que estamos trabajando. */
+function AppLink({ url, t }: { url: string; t: Texts }) {
+  let host = "";
+  try {
+    host = new URL(url).host;
+  } catch {
+    return null;
+  }
+  return (
+    <a className="portal-app" href={url} target="_blank" rel="noopener noreferrer" title={t.openAppHint}>
+      <span className="portal-app-l">
+        <b>{t.openApp}</b>
+        <span>{host}</span>
+      </span>
+      <Icon name="external" size={15} />
+    </a>
+  );
+}
+
 function reqDay(iso: string, t: Texts, lang: "es" | "ca") {
   const d = new Date(iso);
   if (d.toDateString() === new Date().toDateString()) return t.reqToday;
@@ -623,6 +656,24 @@ function RequestsBlock({
   const [filter, setFilter] = useState<"all" | PortalRequest["status"]>("all");
   const [flash, setFlash] = useState<string | null>(null);
 
+  const labels: AttachLabels = {
+    attach: t.reqAttach,
+    hint: t.reqAttachHint,
+    uploading: t.reqUploading,
+    remove: t.reqRemoveFile,
+    tooMany: t.reqTooMany,
+    tooBig: t.reqTooBig,
+    badType: t.reqBadType,
+    uploadError: t.reqUploadError,
+    openError: t.reqFileError,
+  };
+  const showError = (m: string) => setMsg({ ok: false, text: m });
+  const files = useRequestDrafts(p.id, labels, showError);
+  const drop = useDropZone((f) => {
+    setMsg(null);
+    files.add(f);
+  }, preview);
+
   const list = rows.filter((r) => filter === "all" || r.status === filter);
   const filters: [typeof filter, string][] = [
     ["all", t.reqAll],
@@ -634,12 +685,17 @@ function RequestsBlock({
   async function send() {
     const clean = text.trim();
     if (!clean || preview || sending) return;
+    if (files.uploading) {
+      setMsg({ ok: false, text: t.reqWaitUploads });
+      return;
+    }
     setSending(true);
     setMsg(null);
     const { data, error } = await createClient().rpc("portal_request_create", {
       p_project: p.id,
       p_text: clean,
       p_urgent: urgent,
+      p_files: files.ready,
     });
     setSending(false);
     if (error || !data) {
@@ -648,6 +704,7 @@ function RequestsBlock({
     }
     const r = data as PortalRequest;
     onCreated(r);
+    files.clear();
     setText("");
     setUrgent(false);
     setFilter("all");
@@ -663,17 +720,29 @@ function RequestsBlock({
       </h2>
       <p className="portal-req-lead">{t.reqLead}</p>
 
-      <div className="portal-ask">
+      <div className={"portal-ask" + (drop.over ? " drop" : "")} {...drop.props}>
         <textarea
           value={text}
           onChange={(e) => {
             setText(e.target.value);
             if (msg) setMsg(null);
           }}
+          onPaste={(e) => {
+            const pasted = filesFromPaste(e);
+            if (!pasted.length || preview) return;
+            e.preventDefault();
+            setMsg(null);
+            files.add(pasted);
+          }}
           placeholder={t.reqPlaceholder}
           maxLength={4000}
           disabled={preview}
         />
+        <DraftList drafts={files.drafts} labels={labels} onRemove={files.remove} />
+        <div className="portal-ask-attach">
+          <AttachButton labels={labels} onFiles={(f) => { setMsg(null); files.add(f); }} disabled={preview} />
+          <span className="portal-ask-hint">{t.reqAttachHint}</span>
+        </div>
         <div className="portal-ask-row">
           <button type="button" className={"portal-chip" + (!urgent ? " on" : "")} onClick={() => setUrgent(false)}>
             {t.reqWhenever}
@@ -681,8 +750,8 @@ function RequestsBlock({
           <button type="button" className={"portal-chip" + (urgent ? " on" : "")} onClick={() => setUrgent(true)}>
             {t.reqUrgent}
           </button>
-          <button type="button" className="portal-send" onClick={send} disabled={!text.trim() || preview || sending}>
-            {sending ? t.reqSending : t.reqSend}
+          <button type="button" className="portal-send" onClick={send} disabled={!text.trim() || preview || sending || files.uploading}>
+            {sending ? t.reqSending : files.uploading ? t.reqUploading : t.reqSend}
           </button>
         </div>
         {preview && <div className="portal-ask-msg">{t.reqPreviewNote}</div>}
@@ -710,6 +779,7 @@ function RequestsBlock({
               <div className="portal-req-m">
                 {[r.by, reqDay(r.at, t, lang), t.reqVia[r.via]].filter(Boolean).join(" · ")}
               </div>
+              <SavedFiles files={r.files} labels={labels} onError={showError} />
               {r.note && <div className="portal-req-note">{r.note}</div>}
             </div>
           ))}

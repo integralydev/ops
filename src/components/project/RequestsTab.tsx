@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useAppData } from "@/components/app-data";
 import { useRequests } from "@/lib/hooks/useProjectDetail";
+import { useRequestFiles } from "@/lib/hooks/useRequests";
 import { AddRequestModal, RequestStats, RequestsTable, useMarkSeen } from "@/components/requests/RequestsTable";
 import type { Project } from "@/lib/database.types";
 
@@ -13,6 +14,7 @@ import type { Project } from "@/lib/database.types";
 export function RequestsTab({ project }: { project: Project }) {
   const { isStaff, clients } = useAppData();
   const { rows, loading, upsertLocal, removeLocal } = useRequests(project.id);
+  const { byRequest, refresh: refreshFiles } = useRequestFiles(project.id);
   const [adding, setAdding] = useState(false);
   const list = Object.values(rows).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const isNew = useMarkSeen(list, isStaff && !loading);
@@ -51,7 +53,7 @@ export function RequestsTab({ project }: { project: Project }) {
           Todavía no hay peticiones. El cliente las puede escribir en su portal; si llegan por correo o WhatsApp, pásalas aquí.
         </div>
       ) : (
-        <RequestsTable rows={list} lang={() => lang} isNew={isNew} onSaved={upsertLocal} onRemoved={removeLocal} />
+        <RequestsTable rows={list} files={byRequest} lang={() => lang} isNew={isNew} onSaved={upsertLocal} onRemoved={removeLocal} />
       )}
 
       <div className="req-callout">
@@ -61,7 +63,16 @@ export function RequestsTab({ project }: { project: Project }) {
         creando aparte.
       </div>
 
-      {adding && <AddRequestModal project={project} onClose={() => setAdding(false)} onSaved={upsertLocal} />}
+      {adding && (
+        <AddRequestModal
+          project={project}
+          onClose={() => setAdding(false)}
+          onSaved={(r) => {
+            upsertLocal(r);
+            void refreshFiles();
+          }}
+        />
+      )}
     </div>
   );
 }

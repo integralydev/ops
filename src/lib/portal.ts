@@ -24,6 +24,8 @@ export interface PortalProject {
   name: string;
   status: string;
   next_step: string | null;
+  /** Dirección del sistema que usa el cliente (botón «Abrir el sistema»). */
+  app_url?: string | null;
   updated_at: string;
   team: PortalPerson[];
   files: PortalFile[];
@@ -60,6 +62,16 @@ export interface PortalRequest {
   via: "portal" | "correo" | "whatsapp" | "reunion";
   by: string | null;
   at: string;
+  files?: PortalRequestFile[];
+}
+
+export interface PortalRequestFile {
+  id: string;
+  name: string;
+  type: string | null;
+  size: number | null;
+  /** Ruta en el bucket request-files (se abre con una URL firmada). */
+  path: string;
 }
 
 export interface PortalHome {
@@ -165,6 +177,18 @@ export const T = {
     reqVia: { portal: "", correo: "recibido por correo", whatsapp: "recibido por WhatsApp", reunion: "recogido en una reunión" },
     reqToday: "hoy",
     reqOpen: (n: number) => (n === 1 ? "1 abierta" : `${n} abiertas`),
+    reqAttach: "Adjuntar captura o archivo",
+    reqAttachHint: "También podéis pegar una captura (Ctrl+V / ⌘V) o arrastrarla aquí.",
+    reqUploading: "Subiendo…",
+    reqRemoveFile: "Quitar",
+    reqTooMany: "Máximo 5 archivos por petición.",
+    reqTooBig: (n: string) => `«${n}» pesa más de 25 MB.`,
+    reqBadType: (n: string) => `«${n}»: este tipo de archivo no se puede adjuntar. Imágenes, PDF, vídeo, audio, Office o ZIP.`,
+    reqUploadError: (n: string) => `No se ha podido subir «${n}».`,
+    reqWaitUploads: "Esperad a que terminen de subir los archivos.",
+    reqFileError: "No se ha podido abrir el archivo.",
+    openApp: "Abrir el sistema",
+    openAppHint: "La versión en la que estamos trabajando",
   },
   ca: {
     hello: (n: string) => `Hola, ${n}`,
@@ -233,5 +257,17 @@ export const T = {
     reqVia: { portal: "", correo: "rebut per correu", whatsapp: "rebut per WhatsApp", reunion: "recollit en una reunió" },
     reqToday: "avui",
     reqOpen: (n: number) => (n === 1 ? "1 oberta" : `${n} obertes`),
+    reqAttach: "Adjuntar captura o arxiu",
+    reqAttachHint: "També podeu enganxar una captura (Ctrl+V / ⌘V) o arrossegar-la aquí.",
+    reqUploading: "Pujant…",
+    reqRemoveFile: "Treure",
+    reqTooMany: "Màxim 5 arxius per petició.",
+    reqTooBig: (n: string) => `«${n}» pesa més de 25 MB.`,
+    reqBadType: (n: string) => `«${n}»: aquest tipus d'arxiu no es pot adjuntar. Imatges, PDF, vídeo, àudio, Office o ZIP.`,
+    reqUploadError: (n: string) => `No s'ha pogut pujar «${n}».`,
+    reqWaitUploads: "Espereu que acabin de pujar els arxius.",
+    reqFileError: "No s'ha pogut obrir l'arxiu.",
+    openApp: "Obrir el sistema",
+    openAppHint: "La versió en què estem treballant",
   },
 } as const;

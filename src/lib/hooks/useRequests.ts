@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { ClientRequest } from "@/lib/database.types";
+import type { ClientRequest, RequestFile } from "@/lib/database.types";
+import type { SavedFile } from "@/components/requests/Attachments";
 
 /**
  * Todas las peticiones que puede ver quien está conectado (RLS: admin y
@@ -83,4 +84,45 @@ export function useNewRequestsCount(enabled: boolean) {
   }, [enabled, supabase, uid]);
 
   return enabled ? count : 0;
+}
+
+/**
+ * Adjuntos de las peticiones, agrupados por petición. De un proyecto o (sin
+ * projectId) de todos los que puede ver quien está conectado.
+ */
+export function useRequestFiles(projectId?: string) {
+  const [byRequest, setByRequest] = useState<Record<string, SavedFile[]>>({});
+  const supabase = useMemo(() => createClient(), []);
+  const uid = useId();
+
+  const fetchAll = useCallback(async () => {
+    let q = supabase.from("request_files").select("*").order("created_at", { ascending: true });
+    if (projectId) q = q.eq("project_id", projectId);
+    const { data } = await q;
+    const m: Record<string, SavedFile[]> = {};
+    ((data || []) as RequestFile[]).forEach((f) => {
+      (m[f.request_id] ||= []).push({ id: f.id, name: f.filename, type: f.content_type, size: f.size_bytes, path: f.storage_path });
+    });
+    setByRequest(m);
+  }, [supabase, projectId]);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      if (alive) void fetchAll();
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    const channel = supabase
+      .channel(`request-files-${uid}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "request_files" }, refresh)
+      .subscribe();
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", refresh);
+      supabase.removeChannel(channel);
+    };
+  }, [fetchAll, supabase, uid]);
+
+  return { byRequest, refresh: fetchAll };
 }

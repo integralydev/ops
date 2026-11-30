@@ -97,6 +97,8 @@ export interface Project {
   onboarding_track: OnboardingTrack | null;
   /** Siguiente paso que ve el cliente en su portal (next_step es interno). */
   client_next_step?: string | null;
+  /** Dirección del sistema que usa el cliente; el portal enseña «Abrir el sistema». Solo https. */
+  client_app_url?: string | null;
   /** "Ahora no" en el aviso de invitar al cliente a su portal. */
   portal_prompt_dismissed?: boolean;
   created_at: string;
@@ -385,4 +387,17 @@ export interface ClientRequest {
   updated_at: string;
   /** Primera vez que alguien del equipo la vio (null = nueva). */
   seen_at: string | null;
+}
+
+/** Archivo adjunto a una petición (bucket request-files). */
+export interface RequestFile {
+  id: string;
+  request_id: string;
+  project_id: string;
+  storage_path: string;
+  filename: string;
+  content_type: string | null;
+  size_bytes: number | null;
+  uploaded_by: string | null;
+  created_at: string;
 }

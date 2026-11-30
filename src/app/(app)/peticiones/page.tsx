@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useAppData } from "@/components/app-data";
 import { useProjects } from "@/lib/hooks/useProjects";
-import { useAllRequests } from "@/lib/hooks/useRequests";
+import { useAllRequests, useRequestFiles } from "@/lib/hooks/useRequests";
 import { AddRequestModal, RequestStats, RequestsTable, useMarkSeen } from "@/components/requests/RequestsTable";
 import { kindOf } from "@/lib/format";
 import { requestStats } from "@/lib/requests";
@@ -17,6 +17,7 @@ export default function RequestsPage() {
   const { isStaff, clients } = useAppData();
   const { projects } = useProjects();
   const { rows, loading, upsertLocal, removeLocal } = useAllRequests();
+  const { byRequest, refresh: refreshFiles } = useRequestFiles();
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [adding, setAdding] = useState(false);
 
@@ -91,7 +92,7 @@ export default function RequestsPage() {
                     {list.length} {list.length === 1 ? "petición" : "peticiones"}
                   </span>
                 </div>
-                <RequestsTable rows={list} lang={langOf} isNew={isNew} onSaved={upsertLocal} onRemoved={removeLocal} />
+                <RequestsTable rows={list} files={byRequest} lang={langOf} isNew={isNew} onSaved={upsertLocal} onRemoved={removeLocal} />
               </section>
             );
           })
@@ -99,7 +100,14 @@ export default function RequestsPage() {
       </div>
 
       {adding && (
-        <AddRequestModal projects={clientProjects} onClose={() => setAdding(false)} onSaved={upsertLocal} />
+        <AddRequestModal
+          projects={clientProjects}
+          onClose={() => setAdding(false)}
+          onSaved={(r) => {
+            upsertLocal(r);
+            void refreshFiles();
+          }}
+        />
       )}
     </>
   );
