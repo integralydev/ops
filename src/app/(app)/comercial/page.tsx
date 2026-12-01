@@ -244,7 +244,7 @@ export default function ComercialPage() {
               <option value="A">Prioridad A · llamar primero</option>
               <option value="B">Prioridad B · después</option>
               <option value="C">Prioridad C · poco encaje</option>
-              <option value="none">Sin prioridad</option>
+              <option value="none">Pendiente de llamar</option>
             </select>
             {sectors.length > 0 && (
               <select className="scope-select" value={sector} onChange={(e) => setSector(e.target.value)}>
