@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/Icon";
 import { createClient } from "@/lib/supabase/client";
+import { REQUEST_BUCKET, isImageType } from "@/lib/requestFiles";
 import { portalFileUrl, portalInvoiceUrl } from "@/app/portal/actions";
 import {
   AttachButton,
@@ -653,7 +654,7 @@ function RequestsBlock({
   const [urgent, setUrgent] = useState(false);
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [filter, setFilter] = useState<"all" | PortalRequest["status"]>("all");
+  const [open, setOpen] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
   const labels: AttachLabels = {
@@ -674,13 +675,18 @@ function RequestsBlock({
     files.add(f);
   }, preview);
 
-  const list = rows.filter((r) => filter === "all" || r.status === filter);
-  const filters: [typeof filter, string][] = [
-    ["all", t.reqAll],
-    ["pending", t.reqPending],
-    ["in_progress", t.reqInProgress],
-    ["done", t.reqDone],
+  const covers = useCovers(rows);
+  const columns: { key: PortalRequest["status"]; label: string }[] = [
+    { key: "pending", label: t.reqPending },
+    { key: "in_progress", label: t.reqInProgress },
+    { key: "done", label: t.reqDone },
   ];
+  // Urgentes arriba; dentro, lo más nuevo primero
+  const inCol = (k: PortalRequest["status"]) =>
+    rows
+      .filter((r) => r.status === k)
+      .sort((a, b) => Number(b.urgent && k !== "done") - Number(a.urgent && k !== "done") || b.at.localeCompare(a.at));
+  const opened = rows.find((r) => r.id === open) || null;
 
   async function send() {
     const clean = text.trim();
@@ -707,7 +713,6 @@ function RequestsBlock({
     files.clear();
     setText("");
     setUrgent(false);
-    setFilter("all");
     setFlash(r.id);
     setMsg({ ok: true, text: t.reqSent });
   }
@@ -739,11 +744,8 @@ function RequestsBlock({
           disabled={preview}
         />
         <DraftList drafts={files.drafts} labels={labels} onRemove={files.remove} />
-        <div className="portal-ask-attach">
-          <AttachButton labels={labels} onFiles={(f) => { setMsg(null); files.add(f); }} disabled={preview} />
-          <span className="portal-ask-hint">{t.reqAttachHint}</span>
-        </div>
         <div className="portal-ask-row">
+          <AttachButton labels={labels} onFiles={(f) => { setMsg(null); files.add(f); }} disabled={preview} />
           <button type="button" className={"portal-chip" + (!urgent ? " on" : "")} onClick={() => setUrgent(false)}>
             {t.reqWhenever}
           </button>
@@ -754,37 +756,198 @@ function RequestsBlock({
             {sending ? t.reqSending : files.uploading ? t.reqUploading : t.reqSend}
           </button>
         </div>
+        <div className="portal-ask-hint">{t.reqAttachHint}</div>
         {preview && <div className="portal-ask-msg">{t.reqPreviewNote}</div>}
         {msg && <div className={"portal-ask-msg" + (msg.ok ? " ok" : " err")}>{msg.text}</div>}
       </div>
 
-      <div className="portal-req-filters">
-        {filters.map(([k, label]) => (
-          <button key={k} type="button" className={"portal-chip" + (filter === k ? " on" : "")} onClick={() => setFilter(k)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {list.length === 0 ? (
-        <div className="portal-req-empty">{t.reqEmpty}</div>
-      ) : (
-        <div className="portal-req-list">
-          {list.map((r) => (
-            <div key={r.id} className={"portal-req-item" + (flash === r.id ? " fresh" : "")}>
-              <div className="portal-req-t">
-                {r.text}
-                {r.urgent && <span className="portal-req-urgent">{t.reqUrgentTag}</span>}
+      <div className="rq-board">
+        {columns.map((c) => {
+          const cards = inCol(c.key);
+          return (
+            <div key={c.key} className={"rq-col st-" + c.key}>
+              <div className="rq-col-head">
+                <span className="rq-col-dot" />
+                {c.label}
+                <span className="rq-col-n">{cards.length}</span>
               </div>
-              <span className={"portal-req-st st-" + r.status}>{t.reqSt[r.status]}</span>
-              <div className="portal-req-m">
-                {[r.by, reqDay(r.at, t, lang), t.reqVia[r.via]].filter(Boolean).join(" · ")}
+              <div className="rq-col-body">
+                {cards.length === 0 ? (
+                  <div className="rq-col-empty">{t.reqColEmpty}</div>
+                ) : (
+                  cards.map((r) => (
+                    <ReqCard key={r.id} r={r} t={t} lang={lang} cover={covers[r.id]} fresh={flash === r.id} onOpen={() => setOpen(r.id)} />
+                  ))
+                )}
               </div>
-              <SavedFiles files={r.files} labels={labels} onError={showError} />
-              {r.note && <div className="portal-req-note">{r.note}</div>}
             </div>
-          ))}
-        </div>
-      )}
+          );
+        })}
+      </div>
+      <p className="rq-board-hint">{t.reqBoardHint}</p>
+
+      {opened && <ReqDetail r={opened} t={t} lang={lang} labels={labels} onClose={() => setOpen(null)} onError={showError} />}
     </section>
+  );
+}
+
+/** Portada de cada tarjeta: la primera imagen adjunta (URLs firmadas, de una vez). */
+function useCovers(rows: PortalRequest[]) {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const firsts = rows
+    .map((r) => [r.id, (r.files || []).find((f) => isImageType(f.type))?.path] as const)
+    .filter((x): x is readonly [string, string] => !!x[1]);
+  const key = firsts.map(([id, path]) => id + ":" + path).join("|");
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    const pairs = key.split("|").map((s) => s.split(":") as [string, string]);
+    createClient()
+      .storage.from(REQUEST_BUCKET)
+      .createSignedUrls(pairs.map(([, path]) => path), 3600)
+      .then(({ data }) => {
+        if (!alive || !data) return;
+        const byPath: Record<string, string> = {};
+        data.forEach((d) => d.path && d.signedUrl && (byPath[d.path] = d.signedUrl));
+        const out: Record<string, string> = {};
+        pairs.forEach(([id, path]) => byPath[path] && (out[id] = byPath[path]));
+        setUrls(out);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  return urls;
+}
+
+function ReqCard({
+  r,
+  t,
+  lang,
+  cover,
+  fresh,
+  onOpen,
+}: {
+  r: PortalRequest;
+  t: Texts;
+  lang: "es" | "ca";
+  cover?: string;
+  fresh: boolean;
+  onOpen: () => void;
+}) {
+  const nFiles = r.files?.length || 0;
+  return (
+    <button type="button" className={"rq-card" + (fresh ? " fresh" : "")} onClick={onOpen}>
+      {cover && (
+        // eslint-disable-next-line @next/next/no-img-element -- URL firmada temporal de Supabase
+        <img className="rq-cover" src={cover} alt="" />
+      )}
+      {(r.urgent || r.via !== "portal") && (
+        <span className="rq-tags">
+          {r.urgent && r.status !== "done" && <span className="rq-tag urgent">{t.reqUrgentTag}</span>}
+          {r.via !== "portal" && <span className="rq-tag">{t.reqVia[r.via]}</span>}
+        </span>
+      )}
+      <span className="rq-text">{r.text}</span>
+      <span className="rq-foot">
+        <span className="rq-meta">{[r.by, reqDay(r.at, t, lang)].filter(Boolean).join(" · ")}</span>
+        <span className="rq-icons">
+          {nFiles > 0 && (
+            <span title={t.reqFilesTitle}>
+              <ClipMini /> {nFiles}
+            </span>
+          )}
+          {r.note && (
+            <span title={t.reqTeamNote}>
+              <NoteMini />
+            </span>
+          )}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** Ficha de una petición, como una página de Notion: texto, propiedades, archivos y la nota del equipo. */
+function ReqDetail({
+  r,
+  t,
+  lang,
+  labels,
+  onClose,
+  onError,
+}: {
+  r: PortalRequest;
+  t: Texts;
+  lang: "es" | "ca";
+  labels: AttachLabels;
+  onClose: () => void;
+  onError: (m: string) => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+  const date = new Date(r.at).toLocaleDateString(lang === "ca" ? "ca-ES" : "es-ES", { day: "numeric", month: "long", year: "numeric" });
+  return (
+    <div className="rq-overlay" onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
+      <div className="rq-page">
+        <button type="button" className="rq-close" onClick={onClose} aria-label={t.reqClose} title={t.reqClose}>
+          ×
+        </button>
+        <div className="rq-page-text">{r.text}</div>
+        <div className="rq-props">
+          <span className="rq-prop-k">{t.reqPropStatus}</span>
+          <span>
+            <span className={"portal-req-st st-" + r.status}>{t.reqSt[r.status]}</span>
+            {r.urgent && r.status !== "done" && <span className="rq-tag urgent" style={{ marginLeft: 8 }}>{t.reqUrgentTag}</span>}
+          </span>
+          {r.by && (
+            <>
+              <span className="rq-prop-k">{t.reqPropBy}</span>
+              <span>{r.by}</span>
+            </>
+          )}
+          <span className="rq-prop-k">{t.reqPropDate}</span>
+          <span>
+            {date}
+            {r.via !== "portal" && <span className="muted"> · {t.reqVia[r.via]}</span>}
+          </span>
+        </div>
+        {(r.files?.length || 0) > 0 && (
+          <div className="rq-sec">
+            <div className="rq-sec-h">{t.reqFilesTitle}</div>
+            <SavedFiles files={r.files} labels={labels} onError={onError} />
+          </div>
+        )}
+        {r.note && (
+          <div className="rq-sec">
+            <div className="rq-sec-h">{t.reqTeamNote}</div>
+            <div className="rq-note">{r.note}</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ClipMini() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    </svg>
+  );
+}
+function NoteMini() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
   );
 }
