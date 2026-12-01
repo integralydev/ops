@@ -5,13 +5,11 @@ import { useRouter } from "next/navigation";
 import { useAppData } from "@/components/app-data";
 import { Avatar } from "@/components/Avatar";
 import { useProspects } from "@/lib/hooks/useProspects";
-import { ProspectFormModal, useSalesPeople } from "@/components/comercial/ProspectFormModal";
+import { ProspectFormModal } from "@/components/comercial/ProspectFormModal";
 import { PrioritySelect, ProspectStatusSelect, isOverdue, isStale, priorityRank, todayISO } from "@/components/comercial/shared";
 import {
-  PROSPECT_SOURCES,
   PROSPECT_STALE_DAYS,
   PROSPECT_STATUSES,
-  PROSPECT_ZONES,
   fmtDate,
   fmtRelative,
 } from "@/lib/format";
@@ -24,18 +22,13 @@ type Quick = "stale" | "overdue" | null;
 // proyecto. Solo la ven admin y comercial (RLS en prospects).
 export default function ComercialPage() {
   const { nameFor, isAdmin } = useAppData();
-  const people = useSalesPeople();
   const { prospects, loading, upsertLocal } = useProspects();
   const router = useRouter();
   const [showNew, setShowNew] = useState(false);
 
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<ProspectStatus | "all">("all");
-  const [zone, setZone] = useState("all");
-  const [source, setSource] = useState("all");
-  const [owner, setOwner] = useState("all");
   const [quick, setQuick] = useState<Quick>(null);
-  const [sector, setSector] = useState("all");
   const [priority, setPriority] = useState("all");
   const [sortBy, setSortBy] = useState<"action" | "priority">("action");
   // Solo admin: por defecto, solo su prospección (las privadas); las
@@ -60,13 +53,9 @@ export default function ComercialPage() {
   const needle = q.trim().toLowerCase();
   // Cada filtro por separado, para contar cuántas quedarían al pulsar cada
   // pastilla (contando el resto de filtros que ya están puestos).
-  type Dim = "status" | "zone" | "source" | "owner" | "sector" | "priority" | "quick" | "q";
+  type Dim = "status" | "priority" | "quick" | "q";
   const passes = (p: Prospect, skip?: Dim) =>
     (skip === "status" || status === "all" || p.status === status) &&
-    (skip === "zone" || zone === "all" || (zone === "none" ? !p.zone : p.zone === zone)) &&
-    (skip === "source" || source === "all" || p.source === source) &&
-    (skip === "owner" || owner === "all" || (owner === "none" ? !p.owner_id : p.owner_id === owner)) &&
-    (skip === "sector" || sector === "all" || (sector === "none" ? !(p.sector || "").trim() : (p.sector || "").trim() === sector)) &&
     (skip === "priority" || priority === "all" || (priority === "none" ? !p.priority : p.priority === priority)) &&
     (skip === "quick" || ((quick !== "stale" || isStale(p)) && (quick !== "overdue" || isOverdue(p, today)))) &&
     (skip === "q" ||
@@ -83,14 +72,6 @@ export default function ComercialPage() {
     return m;
   }
   const byPriority = facet("priority", (p) => p.priority || "none");
-  const byOwner = facet("owner", (p) => p.owner_id || "none");
-  const bySector = facet("sector", (p) => (p.sector || "").trim() || "none");
-  const byZone = facet("zone", (p) => p.zone || "none");
-  const bySource = facet("source", (p) => p.source);
-  const byStatus = facet("status", (p) => p.status);
-  const topSectors = [...bySector.entries()]
-    .filter(([k]) => k !== "none")
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
 
   const list = all
     .filter((p) => passes(p))
@@ -107,20 +88,12 @@ export default function ComercialPage() {
   const filtered =
     !!needle ||
     status !== "all" ||
-    zone !== "all" ||
-    source !== "all" ||
-    owner !== "all" ||
-    sector !== "all" ||
     priority !== "all" ||
     !!quick;
   function clearFilters() {
-    setSector("all");
     setPriority("all");
     setQ("");
     setStatus("all");
-    setZone("all");
-    setSource("all");
-    setOwner("all");
     setQuick(null);
   }
 
@@ -252,77 +225,6 @@ export default function ComercialPage() {
               <span className="prio-dot is-none">·</span> Pendiente de llamar
             </Chip>
           </FacetRow>
-
-          {people.length > 0 && (
-            <FacetRow label="Responsable">
-              {people.map(([id, t]) => (
-                <Chip key={id} on={owner === id} n={byOwner.get(id) || 0} onClick={() => setOwner(owner === id ? "all" : id)}>
-                  <Avatar id={id} name={t.full_name} size={20} /> {(t.full_name || "Sin nombre").split(" ")[0]}
-                </Chip>
-              ))}
-              {(byOwner.get("none") || 0) > 0 && (
-                <Chip on={owner === "none"} n={byOwner.get("none") || 0} onClick={() => setOwner(owner === "none" ? "all" : "none")}>
-                  Sin responsable
-                </Chip>
-              )}
-            </FacetRow>
-          )}
-
-          {topSectors.length > 0 && (
-            <FacetRow label="Sector">
-              {topSectors.slice(0, 8).map(([k, n]) => (
-                <Chip key={k} on={sector === k} n={n} onClick={() => setSector(sector === k ? "all" : k)} title={k}>
-                  <span className="facet-text">{k}</span>
-                </Chip>
-              ))}
-              {sector !== "all" && sector !== "none" && !topSectors.slice(0, 8).some(([k]) => k === sector) && (
-                <Chip on n={bySector.get(sector) || 0} onClick={() => setSector("all")} title={sector}>
-                  <span className="facet-text">{sector}</span>
-                </Chip>
-              )}
-              {topSectors.length > 8 && (
-                <select className="facet-more" value="" onChange={(e) => e.target.value && setSector(e.target.value)} aria-label="Más sectores">
-                  <option value="">+{topSectors.length - 8} sectores…</option>
-                  {topSectors.slice(8).map(([k, n]) => (
-                    <option key={k} value={k}>
-                      {k} ({n})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </FacetRow>
-          )}
-
-          <div className="facet-pair">
-            <FacetRow label="Zona">
-              {PROSPECT_ZONES.map((z) => (
-                <Chip key={z.value} on={zone === z.value} n={byZone.get(z.value) || 0} onClick={() => setZone(zone === z.value ? "all" : z.value)}>
-                  {z.label}
-                </Chip>
-              ))}
-              {(byZone.get("none") || 0) > 0 && (
-                <Chip on={zone === "none"} n={byZone.get("none") || 0} onClick={() => setZone(zone === "none" ? "all" : "none")}>
-                  Sin zona
-                </Chip>
-              )}
-            </FacetRow>
-            {[...bySource.keys()].length > 1 || source !== "all" ? (
-              <FacetRow label="Origen">
-                {PROSPECT_SOURCES.filter((o) => (bySource.get(o.value) || 0) > 0 || source === o.value).map((o) => (
-                  <Chip key={o.value} on={source === o.value} n={bySource.get(o.value) || 0} onClick={() => setSource(source === o.value ? "all" : o.value)}>
-                    {o.label}
-                  </Chip>
-                ))}
-              </FacetRow>
-            ) : null}
-            <FacetRow label="Fuera del embudo">
-              {(["cerrada", "descartada"] as const).map((v) => (
-                <Chip key={v} on={status === v} n={byStatus.get(v) || 0} onClick={() => { setQuick(null); setStatus(status === v ? "all" : v); }}>
-                  {PROSPECT_STATUSES.find((x) => x.value === v)?.label}s
-                </Chip>
-              ))}
-            </FacetRow>
-          </div>
         </div>
 
         <div className="com-listhead">

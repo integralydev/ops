@@ -1679,19 +1679,13 @@ body{font-size:14.5px;}
 .facet-chip.empty{opacity:.45;}
 .facet-n{min-width:22px; padding:1px 6px; border-radius:99px; background:var(--surface-2); color:var(--ink-soft); font-size:11.5px; font-weight:700; text-align:center;}
 .facet-chip.on .facet-n{background:rgba(255,255,255,.18); color:inherit;}
-.facet-text{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;}
 .prio-dot{display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:6px; font-size:11.5px; font-weight:800; margin-left:-4px;}
 .prio-dot.is-A{background:var(--accent); color:var(--accent-ink);}
 .prio-dot.is-B{background:var(--accent-soft); color:var(--accent-dim);}
 .prio-dot.is-C{background:var(--surface-2); color:var(--ink-faint); border:1px solid var(--border);}
 .prio-dot.is-none{border:1px dashed var(--border); color:var(--ink-faint);}
 .facet-chip.on .prio-dot.is-C,.facet-chip.on .prio-dot.is-none{background:transparent; color:inherit; border-color:currentColor;}
-.facet-more{appearance:auto; border:1px dashed var(--border); background:var(--surface); color:var(--ink-soft); font:inherit; font-size:13px; padding:4px 10px; border-radius:99px; cursor:pointer;}
-.facet-pair{display:flex; flex-wrap:wrap; gap:10px 32px;}
-.facet-pair .facet-row{flex:0 1 auto;}
-.facet-pair .facet-label{width:auto; min-width:0;}
-.facet-pair .facet-row:first-child .facet-label{width:118px;}
 @media (max-width:700px){
   .facet-row{flex-direction:column; gap:6px;}
-  .facet-label,.facet-pair .facet-row:first-child .facet-label{width:auto; padding-top:0;}
+  .facet-label{width:auto; padding-top:0;}
 }
