@@ -43,7 +43,6 @@ export default function ComercialPage() {
   // (RLS ya no le manda las privadas a quien no es admin)
   const [adminScope, setScope] = useState<"all" | "shared" | "private">("private");
   const scope = isAdmin ? adminScope : "all";
-  const [showFilters, setShowFilters] = useState(false);
 
   const everything = useMemo(() => Object.values(prospects), [prospects]);
   // El resumen y la lista cuentan según lo elegido arriba
@@ -59,24 +58,42 @@ export default function ComercialPage() {
 
   const isOpen = (p: Prospect) => PROSPECT_STATUSES.find((s) => s.value === p.status)?.open ?? true;
   const needle = q.trim().toLowerCase();
+  // Cada filtro por separado, para contar cuántas quedarían al pulsar cada
+  // pastilla (contando el resto de filtros que ya están puestos).
+  type Dim = "status" | "zone" | "source" | "owner" | "sector" | "priority" | "quick" | "q";
+  const passes = (p: Prospect, skip?: Dim) =>
+    (skip === "status" || status === "all" || p.status === status) &&
+    (skip === "zone" || zone === "all" || (zone === "none" ? !p.zone : p.zone === zone)) &&
+    (skip === "source" || source === "all" || p.source === source) &&
+    (skip === "owner" || owner === "all" || (owner === "none" ? !p.owner_id : p.owner_id === owner)) &&
+    (skip === "sector" || sector === "all" || (sector === "none" ? !(p.sector || "").trim() : (p.sector || "").trim() === sector)) &&
+    (skip === "priority" || priority === "all" || (priority === "none" ? !p.priority : p.priority === priority)) &&
+    (skip === "quick" || ((quick !== "stale" || isStale(p)) && (quick !== "overdue" || isOverdue(p, today)))) &&
+    (skip === "q" ||
+      !needle ||
+      p.name.toLowerCase().includes(needle) ||
+      p.city.toLowerCase().includes(needle) ||
+      (p.address || "").toLowerCase().includes(needle) ||
+      (p.sector || "").toLowerCase().includes(needle) ||
+      (p.app_code || "").toLowerCase().includes(needle));
+  /** Cuántas hay por cada valor de un filtro, con el resto de filtros aplicados. */
+  function facet(dim: Dim, key: (p: Prospect) => string) {
+    const m = new Map<string, number>();
+    for (const p of all) if (passes(p, dim)) m.set(key(p), (m.get(key(p)) || 0) + 1);
+    return m;
+  }
+  const byPriority = facet("priority", (p) => p.priority || "none");
+  const byOwner = facet("owner", (p) => p.owner_id || "none");
+  const bySector = facet("sector", (p) => (p.sector || "").trim() || "none");
+  const byZone = facet("zone", (p) => p.zone || "none");
+  const bySource = facet("source", (p) => p.source);
+  const byStatus = facet("status", (p) => p.status);
+  const topSectors = [...bySector.entries()]
+    .filter(([k]) => k !== "none")
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+
   const list = all
-    .filter((p) => status === "all" || p.status === status)
-    .filter((p) => zone === "all" || (zone === "none" ? !p.zone : p.zone === zone))
-    .filter((p) => source === "all" || p.source === source)
-    .filter((p) => owner === "all" || (owner === "none" ? !p.owner_id : p.owner_id === owner))
-    .filter((p) => sector === "all" || (sector === "none" ? !p.sector : p.sector === sector))
-    .filter((p) => priority === "all" || (priority === "none" ? !p.priority : p.priority === priority))
-    .filter((p) => quick !== "stale" || isStale(p))
-    .filter((p) => quick !== "overdue" || isOverdue(p, today))
-    .filter(
-      (p) =>
-        !needle ||
-        p.name.toLowerCase().includes(needle) ||
-        p.city.toLowerCase().includes(needle) ||
-        (p.address || "").toLowerCase().includes(needle) ||
-        (p.sector || "").toLowerCase().includes(needle) ||
-        (p.app_code || "").toLowerCase().includes(needle),
-    )
+    .filter((p) => passes(p))
     // Primero lo que sigue en juego; dentro, lo que tiene acción más próxima.
     // "Por prioridad": A, B, C y sin prioridad, y dentro de cada una lo mismo.
     .sort(
@@ -114,8 +131,6 @@ export default function ComercialPage() {
     { value: "reunion_hecha", icon: "users", tone: "in" },
     { value: "propuesta_enviada", icon: "file", tone: "w" },
   ];
-  const extraFilters = [zone, source, owner, sector, priority].filter((x) => x !== "all").length +
-    (status === "cerrada" || status === "descartada" ? 1 : 0);
 
   return (
     <>
@@ -215,9 +230,6 @@ export default function ComercialPage() {
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
-          <button className={"btn" + (showFilters || extraFilters ? " btn-on" : "")} onClick={() => setShowFilters((v) => !v)}>
-            Filtros{extraFilters > 0 && <span className="kind-count">{extraFilters}</span>}
-          </button>
           <select
             className="scope-select com-sort"
             value={sortBy}
@@ -229,62 +241,89 @@ export default function ComercialPage() {
           </select>
         </div>
 
-        {showFilters && (
-          <div className="card com-filter-panel">
-            <select className="scope-select" value={status} onChange={(e) => setStatus(e.target.value as ProspectStatus | "all")}>
-              <option value="all">Todos los estados</option>
-              {PROSPECT_STATUSES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            <select className="scope-select" value={priority} onChange={(e) => setPriority(e.target.value)}>
-              <option value="all">Todas las prioridades</option>
-              <option value="A">Prioridad A · llamar primero</option>
-              <option value="B">Prioridad B · después</option>
-              <option value="C">Prioridad C · poco encaje</option>
-              <option value="none">Pendiente de llamar</option>
-            </select>
-            {sectors.length > 0 && (
-              <select className="scope-select" value={sector} onChange={(e) => setSector(e.target.value)}>
-                <option value="all">Todos los sectores</option>
-                {sectors.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-                <option value="none">Sin sector</option>
-              </select>
-            )}
-            <select className="scope-select" value={owner} onChange={(e) => setOwner(e.target.value)}>
-              <option value="all">Todos los responsables</option>
+        <div className="card com-facets">
+          <FacetRow label="Prioridad">
+            {(["A", "B", "C"] as const).map((v) => (
+              <Chip key={v} on={priority === v} n={byPriority.get(v) || 0} onClick={() => setPriority(priority === v ? "all" : v)} title={`Prioridad ${v}`}>
+                <span className={`prio-dot is-${v}`}>{v}</span>
+              </Chip>
+            ))}
+            <Chip on={priority === "none"} n={byPriority.get("none") || 0} onClick={() => setPriority(priority === "none" ? "all" : "none")}>
+              <span className="prio-dot is-none">·</span> Pendiente de llamar
+            </Chip>
+          </FacetRow>
+
+          {people.length > 0 && (
+            <FacetRow label="Responsable">
               {people.map(([id, t]) => (
-                <option key={id} value={id}>
-                  {t.full_name || "Sin nombre"}
-                </option>
+                <Chip key={id} on={owner === id} n={byOwner.get(id) || 0} onClick={() => setOwner(owner === id ? "all" : id)}>
+                  <Avatar id={id} name={t.full_name} size={20} /> {(t.full_name || "Sin nombre").split(" ")[0]}
+                </Chip>
               ))}
-              <option value="none">Sin responsable</option>
-            </select>
-            <select className="scope-select" value={zone} onChange={(e) => setZone(e.target.value)}>
-              <option value="all">Todas las zonas</option>
+              {(byOwner.get("none") || 0) > 0 && (
+                <Chip on={owner === "none"} n={byOwner.get("none") || 0} onClick={() => setOwner(owner === "none" ? "all" : "none")}>
+                  Sin responsable
+                </Chip>
+              )}
+            </FacetRow>
+          )}
+
+          {topSectors.length > 0 && (
+            <FacetRow label="Sector">
+              {topSectors.slice(0, 8).map(([k, n]) => (
+                <Chip key={k} on={sector === k} n={n} onClick={() => setSector(sector === k ? "all" : k)} title={k}>
+                  <span className="facet-text">{k}</span>
+                </Chip>
+              ))}
+              {sector !== "all" && sector !== "none" && !topSectors.slice(0, 8).some(([k]) => k === sector) && (
+                <Chip on n={bySector.get(sector) || 0} onClick={() => setSector("all")} title={sector}>
+                  <span className="facet-text">{sector}</span>
+                </Chip>
+              )}
+              {topSectors.length > 8 && (
+                <select className="facet-more" value="" onChange={(e) => e.target.value && setSector(e.target.value)} aria-label="Más sectores">
+                  <option value="">+{topSectors.length - 8} sectores…</option>
+                  {topSectors.slice(8).map(([k, n]) => (
+                    <option key={k} value={k}>
+                      {k} ({n})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FacetRow>
+          )}
+
+          <div className="facet-pair">
+            <FacetRow label="Zona">
               {PROSPECT_ZONES.map((z) => (
-                <option key={z.value} value={z.value}>
+                <Chip key={z.value} on={zone === z.value} n={byZone.get(z.value) || 0} onClick={() => setZone(zone === z.value ? "all" : z.value)}>
                   {z.label}
-                </option>
+                </Chip>
               ))}
-              <option value="none">Sin zona</option>
-            </select>
-            <select className="scope-select" value={source} onChange={(e) => setSource(e.target.value)}>
-              <option value="all">Todos los orígenes</option>
-              {PROSPECT_SOURCES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
+              {(byZone.get("none") || 0) > 0 && (
+                <Chip on={zone === "none"} n={byZone.get("none") || 0} onClick={() => setZone(zone === "none" ? "all" : "none")}>
+                  Sin zona
+                </Chip>
+              )}
+            </FacetRow>
+            {[...bySource.keys()].length > 1 || source !== "all" ? (
+              <FacetRow label="Origen">
+                {PROSPECT_SOURCES.filter((o) => (bySource.get(o.value) || 0) > 0 || source === o.value).map((o) => (
+                  <Chip key={o.value} on={source === o.value} n={bySource.get(o.value) || 0} onClick={() => setSource(source === o.value ? "all" : o.value)}>
+                    {o.label}
+                  </Chip>
+                ))}
+              </FacetRow>
+            ) : null}
+            <FacetRow label="Fuera del embudo">
+              {(["cerrada", "descartada"] as const).map((v) => (
+                <Chip key={v} on={status === v} n={byStatus.get(v) || 0} onClick={() => { setQuick(null); setStatus(status === v ? "all" : v); }}>
+                  {PROSPECT_STATUSES.find((x) => x.value === v)?.label}s
+                </Chip>
               ))}
-            </select>
+            </FacetRow>
           </div>
-        )}
+        </div>
 
         <div className="com-listhead">
           <span>
@@ -378,5 +417,41 @@ export default function ComercialPage() {
         />
       )}
     </>
+  );
+}
+
+function FacetRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="facet-row">
+      <span className="facet-label">{label}</span>
+      <div className="facet-chips">{children}</div>
+    </div>
+  );
+}
+
+function Chip({
+  on,
+  n,
+  onClick,
+  title,
+  children,
+}: {
+  on: boolean;
+  n: number;
+  onClick: () => void;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={"facet-chip" + (on ? " on" : "") + (n === 0 && !on ? " empty" : "")}
+      onClick={onClick}
+      title={title}
+      aria-pressed={on}
+    >
+      {children}
+      <span className="facet-n">{n}</span>
+    </button>
   );
 }
