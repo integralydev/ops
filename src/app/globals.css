@@ -1725,3 +1725,7 @@ body{font-size:14.5px;}
   .rq-page{padding:28px 20px 24px;}
   .rq-props{grid-template-columns:96px 1fr;}
 }
+.com-listhead-actions{display:inline-flex; align-items:center; gap:14px;}
+.discard-toggle{appearance:none; border:1px dashed var(--border); background:none; color:var(--ink-soft); font:inherit; font-size:12.5px; font-weight:500; padding:3px 10px; border-radius:99px; cursor:pointer;}
+.discard-toggle:hover{border-color:var(--ink-soft); color:var(--ink);}
+.discard-toggle.on{border-style:solid; background:var(--surface-2); color:var(--ink);}

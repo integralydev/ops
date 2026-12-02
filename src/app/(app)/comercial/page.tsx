@@ -39,7 +39,12 @@ export default function ComercialPage() {
 
   const everything = useMemo(() => Object.values(prospects), [prospects]);
   // El resumen y la lista cuentan según lo elegido arriba
-  const all = everything.filter((p) => scope === "all" || (scope === "private" ? p.is_private : !p.is_private));
+  // Descartadas: fuera por defecto (no se vuelven a llamar). Se ven solo si se
+  // pulsa «Ver descartadas»; al entrar siempre empieza apagado.
+  const [showDiscarded, setShowDiscarded] = useState(false);
+  const inScope = everything.filter((p) => scope === "all" || (scope === "private" ? p.is_private : !p.is_private));
+  const discardedCount = inScope.filter((p) => p.status === "descartada").length;
+  const all = showDiscarded ? inScope : inScope.filter((p) => p.status !== "descartada");
   const sectors = [...new Set(everything.map((p) => (p.sector || "").trim()).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, "es"),
   );
@@ -231,11 +236,23 @@ export default function ComercialPage() {
           <span>
             {list.length === all.length ? `${all.length} empresas` : `${list.length} de ${all.length} empresas`}
           </span>
-          {filtered && (
-            <button className="section-link" onClick={clearFilters}>
-              Quitar filtros
-            </button>
-          )}
+          <span className="com-listhead-actions">
+            {filtered && (
+              <button className="section-link" onClick={clearFilters}>
+                Quitar filtros
+              </button>
+            )}
+            {(discardedCount > 0 || showDiscarded) && (
+              <button
+                className={"discard-toggle" + (showDiscarded ? " on" : "")}
+                onClick={() => setShowDiscarded((v) => !v)}
+                aria-pressed={showDiscarded}
+                title="Las descartadas no se vuelven a llamar: por defecto no salen"
+              >
+                {showDiscarded ? "Ocultar descartadas" : `Ver descartadas (${discardedCount})`}
+              </button>
+            )}
+          </span>
         </div>
 
         {loading ? (
