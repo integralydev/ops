@@ -395,13 +395,30 @@ export function currentRecurrence(p: FinProject, recs: FinRecurrence[], month = 
   return rs.find((r) => r.slot === 1 && !r.start_month) || rs.find((r) => r.slot === 1 && inCalendar(r, month)) || null;
 }
 
+/**
+ * Tramo que cuenta para el MRR potencial: el que está en curso y, si no hay
+ * ninguno, el primer tramo del slot 1 (el de `start_month` más temprano).
+ * Así una mensualidad firmada que empieza más adelante ya cuenta, con el
+ * importe con el que arranca.
+ */
+export function potentialRecurrence(p: FinProject, recs: FinRecurrence[], month = monthOf()) {
+  const cur = currentRecurrence(p, recs, month);
+  if (cur) return cur;
+  return (
+    recurrencesOf(p, recs)
+      .filter((r) => r.slot === 1 && r.status !== "cancelada")
+      .sort((a, b) => (a.start_month || "").localeCompare(b.start_month || ""))[0] || null
+  );
+}
+
 export function computeKpis(projects: FinProject[], recs: FinRecurrence[], month = monthOf()) {
   const rec1 = (p: FinProject, rs: FinRecurrence[]) => currentRecurrence(p, rs, month);
+  const recPot = (p: FinProject, rs: FinRecurrence[]) => potentialRecurrence(p, rs, month);
   const activos = projects.filter((p) => p.status === "activo");
   const facturado = projects.reduce((s, p) => s + p.agreed_eur, 0);
   const cobrado = projects.reduce((s, p) => s + p.collected_eur, 0);
   const pendiente = facturado - cobrado;
-  const mrrTotal = activos.reduce((s, p) => s + (rec1(p, recs)?.client_eur_month || 0), 0);
+  const mrrTotal = activos.reduce((s, p) => s + (recPot(p, recs)?.client_eur_month || 0), 0);
   const mrrActivo = activos.reduce((s, p) => {
     const r = rec1(p, recs);
     return s + (r && r.active ? r.client_eur_month : 0);
@@ -411,7 +428,7 @@ export function computeKpis(projects: FinProject[], recs: FinRecurrence[], month
     .sort((a, b) => pendDe(b) - pendDe(a))
     .map((p) => ({ name: p.name, eur: pendDe(p) }));
   const mrrPend = activos
-    .map((p) => ({ p, r: rec1(p, recs) }))
+    .map((p) => ({ p, r: recPot(p, recs) }))
     .filter(({ r }) => r && !r.active)
     .map(({ p, r }) => ({ name: p.name, eur: r!.client_eur_month }));
   const mrrAct = activos.filter((p) => rec1(p, recs)?.active).map((p) => p.name);
