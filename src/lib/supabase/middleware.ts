@@ -34,6 +34,8 @@ export async function updateSession(request: NextRequest) {
     path.startsWith("/auth") ||
     // Webhooks: sin sesión; se protegen con su firma (ver api/stripe/webhook)
     path.startsWith("/api/stripe/") ||
+    // Avisos desde el CLI: sin cookies; la ruta exige la sesión en Authorization
+    path.startsWith("/api/notify/") ||
     path.startsWith("/_next") ||
     path.startsWith("/favicon");
 
