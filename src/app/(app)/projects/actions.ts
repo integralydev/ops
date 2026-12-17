@@ -50,15 +50,22 @@ export async function notifyTaskComment(commentId: string) {
       .maybeSingle();
     if (!comment || comment.author_id !== user.id) return { skipped: "no-comment" };
 
-    const [{ data: task }, { data: project }, { data: others }] = await Promise.all([
+    const [{ data: task }, { data: project }, { data: others }, { data: team }] = await Promise.all([
       supabase.from("tasks").select("id, title, assignee_id, created_by").eq("id", comment.task_id).maybeSingle(),
       supabase.from("projects").select("id, name, client_id").eq("id", comment.project_id).maybeSingle(),
       supabase.from("task_comments").select("author_id").eq("task_id", comment.task_id),
+      supabase.from("profiles").select("id, role").in("role", ["admin", "director"]),
     ]);
     if (!task || !project) return { skipped: "no-task" };
 
+    // Cuando comenta un admin (Eloi), se entera también la dirección
+    // (Francesc), aunque la tarea no sea suya ni haya comentado (decisión de
+    // Eloi, 17 dic 2026).
+    const authorIsAdmin = team?.find((p) => p.id === user.id)?.role === "admin";
+    const directors = authorIsAdmin ? (team || []).filter((p) => p.role === "director").map((p) => p.id) : [];
+
     const involved = new Set<string>(
-      [task.assignee_id, task.created_by, ...(others || []).map((c) => c.author_id)].filter(
+      [task.assignee_id, task.created_by, ...(others || []).map((c) => c.author_id), ...directors].filter(
         (id): id is string => !!id && id !== user.id,
       ),
     );
